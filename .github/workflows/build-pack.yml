@@ -1,0 +1,58 @@
+name: Build Adventure - pack - pudim
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.jar'
+      - '.github/workflows/build-pack.yml'
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create bundled Fabric mod
+        run: |
+          python - <<'PY'
+          import glob, json, os, zipfile
+          mods = sorted(glob.glob("*.jar"))
+          if not mods:
+              raise SystemExit("Nenhum .jar encontrado na raiz do repositório.")
+          nested = []
+          for path in mods:
+              with zipfile.ZipFile(path) as z:
+                  if "fabric.mod.json" not in z.namelist():
+                      raise SystemExit(f"{path}: não contém fabric.mod.json; não é possível empacotar como mod Fabric.")
+                  meta = json.loads(z.read("fabric.mod.json"))
+                  print(f'{path}: id={meta.get("id")} version={meta.get("version")}')
+              nested.append({"file": "META-INF/jars/" + os.path.basename(path)})
+          metadata = {
+              "schemaVersion": 1,
+              "id": "adventure_pack_pudim",
+              "version": "1.0.0",
+              "name": "Adventure - pack - pudim",
+              "description": "Pacote Fabric que agrupa os mods originais como JARs aninhados.",
+              "environment": "*",
+              "depends": {
+                  "fabricloader": ">=0.16.0",
+                  "minecraft": "1.21.1"
+              },
+              "jars": nested
+          }
+          os.makedirs("dist", exist_ok=True)
+          output = "dist/Adventure - pack - pudim.jar"
+          with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as out:
+              out.writestr("fabric.mod.json", json.dumps(metadata, ensure_ascii=False, indent=2))
+              out.writestr("LICENSE-BUNDLING.txt",
+                  "Este arquivo agrupa os JARs originais sem modificar seu conteúdo. "
+                  "Cada mod mantém seu próprio fabric.mod.json e suas dependências. "
+                  "A compatibilidade e as dependências externas continuam sendo exigidas.\n")
+              for path in mods:
+                  out.write(path, "META-INF/jars/" + os.path.basename(path))
+          print(f"Gerado: {output} ({os.path.getsize(output)} bytes)")
+          PY
+      - name: Upload final JAR
+        uses: actions/upload-artifact@v4
+        with:
+          name: Adventure - pack - pudim
+          path: dist/Adventure - pack - pudim.jar
+          if-no-files-found: error
