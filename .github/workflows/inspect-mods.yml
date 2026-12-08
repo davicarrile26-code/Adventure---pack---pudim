@@ -1,0 +1,55 @@
+name: Inspect Fabric Mods
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '*.jar'
+      - '.github/workflows/inspect-mods.yml'
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Inspect mod metadata
+        run: |
+          python - <<'PY'
+          import glob, zipfile, json, os
+          rows=[]
+          for path in sorted(glob.glob('*.jar')):
+              try:
+                  with zipfile.ZipFile(path) as z:
+                      raw=z.read('fabric.mod.json')
+                      m=json.loads(raw)
+                  rows.append({
+                      "file":os.path.basename(path),
+                      "id":m.get("id"),
+                      "name":m.get("name"),
+                      "version":m.get("version"),
+                      "environment":m.get("environment","*"),
+                      "depends":m.get("depends",{}),
+                      "suggests":m.get("suggests",{}),
+                      "jars":m.get("jars",[])
+                  })
+              except KeyError:
+                  rows.append({"file":os.path.basename(path),"error":"fabric.mod.json não encontrado"})
+              except Exception as e:
+                  rows.append({"file":os.path.basename(path),"error":str(e)})
+          os.makedirs("report",exist_ok=True)
+          with open("report/mods-report.json","w",encoding="utf-8") as f:
+              json.dump(rows,f,ensure_ascii=False,indent=2)
+          with open("report/mods-report.md","w",encoding="utf-8") as f:
+              f.write("# Relatório dos mods Fabric\n\n")
+              for m in rows:
+                  f.write("## "+m["file"]+"\n")
+                  if "error" in m: f.write("Erro: "+m["error"]+"\n\n"); continue
+                  f.write(f'- ID: {m["id"]}\n- Nome: {m["name"]}\n- Versão: {m["version"]}\n- Ambiente: {m["environment"]}\n')
+                  f.write("- Dependências: `"+json.dumps(m["depends"],ensure_ascii=False)+"`\n\n")
+          print(open("report/mods-report.md",encoding="utf-8").read())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fabric-mods-report
+          path: report/
